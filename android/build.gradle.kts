@@ -118,7 +118,7 @@ android {
 	}
 
 	defaultConfig {
-		applicationId = "org.ppsspp.ppsspp"
+		applicationId = "org.ppsspp.ppsspp.memory"
 		// Access the git version info via the extension
 		if (gitVersionName != "unknown") {
 			println("INFO: Overriding Android Version Name, Code: $gitVersionName $gitVersionCode")
@@ -193,7 +193,7 @@ android {
 	productFlavors {
 		create("normal") {
 			isDefault = true
-			applicationId = "org.ppsspp.ppsspp"
+			applicationId = "org.ppsspp.ppsspp.memory"
 			dimension = "variant"
 			externalNativeBuild {
 				cmake {
@@ -212,7 +212,7 @@ android {
 			}
 		}
 		create("gold") {
-			applicationId = "org.ppsspp.ppssppgold"
+			applicationId = "org.ppsspp.ppssppgold.memory"
 			dimension = "variant"
 			externalNativeBuild {
 				cmake {
@@ -232,7 +232,7 @@ android {
 			}
 		}
 		create("legacy") {
-			applicationId = "org.ppsspp.ppsspplegacy"
+			applicationId = "org.ppsspp.ppsspplegacy.memory"
 			dimension = "variant"
 			targetSdk = 29  // To avoid scoped storage, which is the point of the legacy APK
 			externalNativeBuild {
@@ -253,7 +253,7 @@ android {
 			}
 		}
 		create("vr") {
-			applicationId = "org.ppsspp.ppssppvr"
+			applicationId = "org.ppsspp.ppssppvr.memory"
 			dimension = "variant"
 			targetSdk = 29  // To avoid scoped storage, which doesn't work properly on Oculus
 			externalNativeBuild {
