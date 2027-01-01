@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p ppsspp-memory-apk
-          find android/build/outputs/apk -type f -name '*.apk' -print -exec cp {} ppsspp-memory-apk/ \\;
+          find android/build/outputs/apk -type f -name '*.apk' -print -exec cp {} ppsspp-memory-apk/ \;
           test -n "$(find ppsspp-memory-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
 
       - name: Upload APK artifact
