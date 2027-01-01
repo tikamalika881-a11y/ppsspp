@@ -198,6 +198,8 @@ Summary FirstScan(ValueType type, u32 value);
 Summary NextScan(Filter filter, u32 value);
 std::vector<Result> GetResults();
 void Reset();
+// Call only from a quiescent core lifecycle transition or the CPU thread.
+void ResetCoreState();
 bool SetFrozen(u32 address, bool frozen);
 
 // CPU-thread-only helpers used by the existing cheat timing event.
