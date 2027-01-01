@@ -1,0 +1,67 @@
+name: Build PPSSPP Memory APK
+
+on:
+  push:
+    branches:
+      - memory-search-isolated-build
+  workflow_dispatch:
+    inputs:
+      buildVariant:
+        type: choice
+        description: Android APK variant to build
+        required: true
+        default: NormalOptimized
+        options:
+          - NormalOptimized
+          - NormalDebug
+          - LegacyOptimized
+          - VROptimized
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build \${{ inputs.buildVariant || 'NormalOptimized' }} APK
+    runs-on: ubuntu-latest
+    env:
+      BUILD_VARIANT: \${{ inputs.buildVariant || 'NormalOptimized' }}
+    steps:
+      - name: Checkout source and submodules
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Fetch upstream tags when this fork has none
+        shell: bash
+        run: |
+          if [ "$(git tag -l 'v[0-9]*' | wc -l | tr -d ' ')" = "0" ]; then
+            git remote add upstream https://github.com/hrydgard/ppsspp.git
+            git fetch --deepen=15000 --no-recurse-submodules --tags --force upstream || true
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Build Android APK
+        run: ./gradlew "assemble\${BUILD_VARIANT}" --stacktrace
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          mkdir -p ppsspp-memory-apk
+          find android/build/outputs/apk -type f -name '*.apk' -print -exec cp {} ppsspp-memory-apk/ \;
+          test -n "$(find ppsspp-memory-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ppsspp-memory-\${{ env.BUILD_VARIANT }}
+          path: ppsspp-memory-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
