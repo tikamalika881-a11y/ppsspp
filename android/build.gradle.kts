@@ -202,7 +202,8 @@ android {
 						"-DANDROID_PLATFORM=android-21",
 						"-DANDROID_TOOLCHAIN=clang",
 						"-DANDROID_CPP_FEATURES=",
-						"-DANDROID_STL=c++_shared"
+						"-DANDROID_STL=c++_shared",
+						"-DPPSSPP_MEMORY_SEARCH_BUILD=ON"
 					))
 				}
 			}
@@ -222,6 +223,7 @@ android {
 						"-DANDROID_TOOLCHAIN=clang",
 						"-DANDROID_CPP_FEATURES=",
 						"-DANDROID_STL=c++_shared",
+						"-DPPSSPP_MEMORY_SEARCH_BUILD=ON",
 						"-DGOLD=TRUE"
 					))
 				}
@@ -243,6 +245,7 @@ android {
 						"-DANDROID_TOOLCHAIN=clang",
 						"-DANDROID_CPP_FEATURES=",
 						"-DANDROID_STL=c++_shared",
+						"-DPPSSPP_MEMORY_SEARCH_BUILD=ON",
 						"-DANDROID_LEGACY=TRUE"
 					))
 				}
@@ -264,6 +267,7 @@ android {
 						"-DANDROID_TOOLCHAIN=clang",
 						"-DANDROID_CPP_FEATURES=",
 						"-DANDROID_STL=c++_shared",
+						"-DPPSSPP_MEMORY_SEARCH_BUILD=ON",
 						"-DOPENXR=TRUE",
 						"-DANDROID_LEGACY=TRUE"
 					))
