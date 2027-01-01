@@ -164,3 +164,43 @@ protected:
 	bool gameRiskyEnabled_ = false;
 	bool cheatEnabled_ = false;
 };
+
+
+// Search and freeze values in the emulated PSP memory map. All operations that touch
+// emulated memory are serialized onto the CPU thread.
+namespace MemorySearch {
+enum class ValueType : u32 {
+	U8 = 1,
+	U16 = 2,
+	U32 = 4,
+};
+
+enum class Filter : u8 {
+	Exact,
+	Changed,
+	Unchanged,
+	Increased,
+	Decreased,
+};
+
+struct Result {
+	u32 address = 0;
+	u32 value = 0;
+	bool frozen = false;
+};
+
+struct Summary {
+	size_t matches = 0;
+	size_t stored = 0;
+};
+
+Summary FirstScan(ValueType type, u32 value);
+Summary NextScan(Filter filter, u32 value);
+std::vector<Result> GetResults();
+void Reset();
+bool SetFrozen(u32 address, bool frozen);
+
+// CPU-thread-only helpers used by the existing cheat timing event.
+bool HasFrozenValues();
+void ApplyFrozenValues();
+}  // namespace MemorySearch
