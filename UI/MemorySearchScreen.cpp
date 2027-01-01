@@ -214,8 +214,10 @@ void MemorySearchScreen::CreateViews() {
 
 		auto *freeze = list->Add(new CheckBox(&results_[i].frozen, label));
 		freeze->OnClick.Add([this, address, i](EventParams &) {
-			if (i < results_.size()) {
-				MemorySearch::SetFrozen(address, results_[i].frozen);
+			if (i < results_.size() && !MemorySearch::SetFrozen(address, results_[i].frozen)) {
+				results_[i].frozen = false;
+				statusText_ = "Freeze tidak tersedia saat Hardcore aktif.";
+				RecreateViews();
 			}
 		});
 	}
