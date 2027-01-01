@@ -2,6 +2,7 @@
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
+#include <random>
 
 #include "Common/Data/Text/I18n.h"
 #include "Common/LogReporting.h"
@@ -11,6 +12,7 @@
 #include "Common/System/OSD.h"
 #include "Common/File/FileUtil.h"
 #include "Core/CoreTiming.h"
+#include "Core/Core.h"
 #include "Core/CoreParameter.h"
 #include "Core/CwCheat.h"
 #include "Core/Config.h"
@@ -40,6 +42,196 @@ static int CheatEvent = -1;
 static CWCheatEngine *cheatEngine;
 static bool cheatsEnabled;
 using namespace SceCtrl;
+
+namespace MemorySearch {
+namespace {
+constexpr size_t MAX_STORED_RESULTS = 4096;
+constexpr u32 PSP_RAM_BASE = 0x08000000;
+
+struct StoredResult {
+	u32 address;
+	u32 previousValue;
+	bool frozen;
+};
+
+std::vector<StoredResult> results;
+ValueType valueType = ValueType::U32;
+
+u32 ReadValue(u32 address) {
+	switch (valueType) {
+	case ValueType::U8:
+		return Memory::ReadUnchecked_U8(address);
+	case ValueType::U16:
+		return Memory::ReadUnchecked_U16(address);
+	case ValueType::U32:
+	default:
+		return Memory::ReadUnchecked_U32(address);
+	}
+}
+
+void WriteValue(u32 address, u32 value) {
+	switch (valueType) {
+	case ValueType::U8:
+		Memory::WriteUnchecked_U8((u8)value, address);
+		break;
+	case ValueType::U16:
+		Memory::WriteUnchecked_U16((u16)value, address);
+		break;
+	case ValueType::U32:
+	default:
+		Memory::WriteUnchecked_U32(value, address);
+		break;
+	}
+}
+}  // namespace
+
+Summary FirstScan(ValueType type, u32 value) {
+	Summary summary{};
+	Core_RunOnCPUThread([&]() {
+		results.clear();
+		valueType = type;
+		if (!Memory::IsActive() || !Memory::base || Memory::g_MemorySize == 0) {
+			return;
+		}
+
+		const u32 width = (u32)valueType;
+		const u64 memorySize = Memory::g_MemorySize;
+		size_t matchCount = 0;
+		std::mt19937 random(0x50505350);
+
+		// Scan only the emulated PSP's main RAM, never the Android host process memory.
+		for (u64 offset = 0; offset + width <= memorySize; offset += width) {
+			const u32 address = PSP_RAM_BASE + (u32)offset;
+			if (!Memory::IsValidRange(address, width) || ReadValue(address) != value) {
+				continue;
+			}
+
+			++matchCount;
+			StoredResult found{address, value, false};
+			if (results.size() < MAX_STORED_RESULTS) {
+				results.push_back(found);
+			} else {
+				std::uniform_int_distribution<size_t> choose(0, matchCount - 1);
+				const size_t slot = choose(random);
+				if (slot < MAX_STORED_RESULTS) {
+					results[slot] = found;
+				}
+			}
+		}
+
+		summary.matches = matchCount;
+		summary.stored = results.size();
+	});
+	return summary;
+}
+
+Summary NextScan(Filter filter, u32 value) {
+	Summary summary{};
+	Core_RunOnCPUThread([&]() {
+		if (!Memory::IsActive()) {
+			results.clear();
+			return;
+		}
+
+		auto it = results.begin();
+		while (it != results.end()) {
+			if (!Memory::IsValidRange(it->address, (u32)valueType)) {
+				it = results.erase(it);
+				continue;
+			}
+
+			const u32 current = ReadValue(it->address);
+			bool keep = false;
+			switch (filter) {
+			case Filter::Exact:
+				keep = current == value;
+				break;
+			case Filter::Changed:
+				keep = current != it->previousValue;
+				break;
+			case Filter::Unchanged:
+				keep = current == it->previousValue;
+				break;
+			case Filter::Increased:
+				keep = current > it->previousValue;
+				break;
+			case Filter::Decreased:
+				keep = current < it->previousValue;
+				break;
+			}
+
+			if (keep) {
+				it->previousValue = current;
+				++it;
+			} else {
+				it = results.erase(it);
+			}
+		}
+
+		summary.matches = results.size();
+		summary.stored = results.size();
+	});
+	return summary;
+}
+
+std::vector<Result> GetResults() {
+	std::vector<Result> snapshot;
+	Core_RunOnCPUThread([&]() {
+		snapshot.reserve(results.size());
+		for (const StoredResult &result : results) {
+			snapshot.push_back({result.address, result.previousValue, result.frozen});
+		}
+	});
+	return snapshot;
+}
+
+void Reset() {
+	Core_RunOnCPUThread([]() {
+		results.clear();
+	});
+}
+
+bool SetFrozen(u32 address, bool frozen) {
+	bool found = false;
+	Core_RunOnCPUThread([&]() {
+		for (StoredResult &result : results) {
+			if (result.address == address) {
+				result.frozen = frozen;
+				found = true;
+				break;
+			}
+		}
+	});
+	return found;
+}
+
+bool HasFrozenValues() {
+	for (const StoredResult &result : results) {
+		if (result.frozen) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void ApplyFrozenValues() {
+	if (!HasFrozenValues() || !Memory::IsActive() || Achievements::HardcoreModeActive()) {
+		return;
+	}
+
+	const u32 width = (u32)valueType;
+	for (const StoredResult &result : results) {
+		if (!result.frozen || !Memory::IsValidRange(result.address, width)) {
+			continue;
+		}
+		if (ReadValue(result.address) != result.previousValue) {
+			WriteValue(result.address, result.previousValue);
+			// A frozen value can be in executable memory too; invalidate its translated code.
+			currentMIPS->InvalidateICacheRangeDeferred(result.address, width);
+		}
+	}
+}
+}  // namespace MemorySearch
 
 void hleCheat(u64 userdata, int cyclesLate);
 
@@ -262,6 +454,9 @@ static int GetRefreshMs() {
 	if (!cheatsEnabled) {
 		refresh = 1000;
 	}
+	if (MemorySearch::HasFrozenValues()) {
+		refresh = std::min(refresh, 16);
+	}
 	return refresh;
 }
 
@@ -310,6 +505,7 @@ void __CheatDoState(PointerWrap &p) {
 }
 
 void hleCheat(u64 userdata, int cyclesLate) {
+	MemorySearch::ApplyFrozenValues();
 	bool shouldBeEnabled = !Achievements::HardcoreModeActive() && g_Config.bEnableCheats;
 
 	if (cheatsEnabled != shouldBeEnabled) {
