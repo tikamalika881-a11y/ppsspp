@@ -120,6 +120,12 @@ void MemorySearchScreen::ResetSearch() {
 void MemorySearchScreen::CreateViews() {
 	using namespace UI;
 
+	if (!initialized_) {
+		valueType_ = MemorySearch::GetValueType();
+		results_ = MemorySearch::GetResults();
+		initialized_ = true;
+	}
+
 	auto *root = new LinearLayout(ORIENT_VERTICAL);
 	root->SetSpacing(6.0f);
 	root->SetPadding(Margins(12, 12, 12, 12));
@@ -150,7 +156,7 @@ void MemorySearchScreen::CreateViews() {
 			valueType_ = MemorySearch::ValueType::U8;
 			break;
 		}
-		MemorySearch::Reset();
+		MemorySearch::SetValueType(valueType_);
 		results_.clear();
 		statusText_ = "Ukuran nilai berubah. Mulai Pencarian pertama lagi.";
 		RecreateViews();
