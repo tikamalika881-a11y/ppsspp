@@ -3,6 +3,11 @@ cmake_minimum_required(VERSION 3.16)
 project(PPSSPP)
 enable_testing()
 
+option(PPSSPP_MEMORY_SEARCH_BUILD "Build the isolated PPSSPP Memory Android variant" OFF)
+if(PPSSPP_MEMORY_SEARCH_BUILD)
+	add_compile_definitions(PPSSPP_MEMORY_SEARCH_BUILD=1)
+endif()
+
 #This is supposed to work but doesn't!
 if(NOT ANDROID)
 	set(CMAKE_CXX_STANDARD 17)
