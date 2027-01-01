@@ -197,6 +197,8 @@ struct Summary {
 Summary FirstScan(ValueType type, u32 value);
 Summary NextScan(Filter filter, u32 value);
 std::vector<Result> GetResults();
+ValueType GetValueType();
+void SetValueType(ValueType type);
 void Reset();
 // Call only from a quiescent core lifecycle transition or the CPU thread.
 void ResetCoreState();
