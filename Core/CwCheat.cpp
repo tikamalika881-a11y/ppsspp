@@ -476,6 +476,9 @@ static int GetRefreshMs() {
 }
 
 void __CheatInit() {
+	// Search results and freezes belong to one running game session only.
+	MemorySearch::Reset();
+
 	// Always register the event, want savestates to be compatible whether cheats on or off.
 	CheatEvent = CoreTiming::RegisterEvent("CheatEvent", &hleCheat);
 
@@ -488,10 +491,15 @@ void __CheatInit() {
 }
 
 void __CheatShutdown() {
+	MemorySearch::Reset();
 	__CheatStop();
 }
 
 void __CheatDoState(PointerWrap &p) {
+	// Memory-search results are transient and must not freeze stale values after a state load.
+	if (p.mode == PointerWrap::MODE_READ) {
+		MemorySearch::Reset();
+	}
 	auto s = p.Section("CwCheat", 0, 2);
 	if (!s) {
 		// A savestate from before this section existed. Registering the event type isn't enough -
