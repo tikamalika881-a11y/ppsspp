@@ -65,6 +65,7 @@
 #include "UI/GameSettingsScreen.h"
 #include "UI/ReportScreen.h"
 #include "UI/CwCheatScreen.h"
+#include "UI/MemorySearchScreen.h"
 #include "UI/MainScreen.h"
 #include "UI/GameScreen.h"
 #include "UI/OnScreenDisplay.h"
@@ -815,6 +816,12 @@ void GamePauseScreen::CreateViews() {
 	if (g_Config.bShowTouchControls) {
 		mainGroup->Add(new Choice(co->T("Edit touch control layout"), ImageID("I_CONTROLLER")))->OnClick.Add([this](UI::EventParams &) -> void {
 			screenManager()->push(new TouchControlLayoutScreen(gamePath_));
+		});
+	}
+
+	if (PSP_CoreParameter().fileType != IdentifiedFileType::PPSSPP_GE_DUMP) {
+		mainGroup->Add(new Choice("Memory Search"))->OnClick.Add([this](UI::EventParams &) {
+			screenManager()->push(new MemorySearchScreen());
 		});
 	}
 
