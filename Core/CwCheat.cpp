@@ -186,9 +186,13 @@ std::vector<Result> GetResults() {
 	return snapshot;
 }
 
+void ResetCoreState() {
+	results.clear();
+}
+
 void Reset() {
 	Core_RunOnCPUThread([]() {
-		results.clear();
+		ResetCoreState();
 	});
 }
 
@@ -477,7 +481,7 @@ static int GetRefreshMs() {
 
 void __CheatInit() {
 	// Search results and freezes belong to one running game session only.
-	MemorySearch::Reset();
+	MemorySearch::ResetCoreState();
 
 	// Always register the event, want savestates to be compatible whether cheats on or off.
 	CheatEvent = CoreTiming::RegisterEvent("CheatEvent", &hleCheat);
@@ -491,14 +495,14 @@ void __CheatInit() {
 }
 
 void __CheatShutdown() {
-	MemorySearch::Reset();
+	MemorySearch::ResetCoreState();
 	__CheatStop();
 }
 
 void __CheatDoState(PointerWrap &p) {
 	// Memory-search results are transient and must not freeze stale values after a state load.
 	if (p.mode == PointerWrap::MODE_READ) {
-		MemorySearch::Reset();
+		MemorySearch::ResetCoreState();
 	}
 	auto s = p.Section("CwCheat", 0, 2);
 	if (!s) {
