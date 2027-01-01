@@ -22,10 +22,10 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build \${{ inputs.buildVariant || 'NormalOptimized' }} APK
+    name: Build ${{ inputs.buildVariant || 'NormalOptimized' }} APK
     runs-on: ubuntu-latest
     env:
-      BUILD_VARIANT: \${{ inputs.buildVariant || 'NormalOptimized' }}
+      BUILD_VARIANT: ${{ inputs.buildVariant || 'NormalOptimized' }}
     steps:
       - name: Checkout source and submodules
         uses: actions/checkout@v7
@@ -49,19 +49,19 @@ jobs:
           cache: gradle
 
       - name: Build Android APK
-        run: ./gradlew "assemble\${BUILD_VARIANT}" --stacktrace
+        run: ./gradlew "assemble${BUILD_VARIANT}" --stacktrace
 
       - name: Collect APK
         shell: bash
         run: |
           mkdir -p ppsspp-memory-apk
-          find android/build/outputs/apk -type f -name '*.apk' -print -exec cp {} ppsspp-memory-apk/ \;
+          find android/build/outputs/apk -type f -name '*.apk' -print -exec cp {} ppsspp-memory-apk/ \\;
           test -n "$(find ppsspp-memory-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ppsspp-memory-\${{ env.BUILD_VARIANT }}
+          name: ppsspp-memory-${{ env.BUILD_VARIANT }}
           path: ppsspp-memory-apk/*.apk
           if-no-files-found: error
           retention-days: 14
