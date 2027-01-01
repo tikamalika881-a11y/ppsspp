@@ -1,7 +1,9 @@
 #include <charconv>
+#include <cstdint>
 #include <cstdio>
 #include <string_view>
 
+#include "Common/UI/UI.h"
 #include "Common/UI/ScrollView.h"
 #include "Common/UI/View.h"
 #include "Common/UI/ViewGroup.h"
@@ -132,7 +134,7 @@ void MemorySearchScreen::CreateViews() {
 	root_ = root;
 
 	root->Add(new TextView("Pencarian Memori PSP", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-	root->Add(new TextView("Pencarian membaca RAM PSP yang sedang diemulasikan.", FLAG_WRAP_TEXT, true,
+	root->Add(new TextView("Pencarian membaca RAM PSP yang sedang diemulasikan. Freeze tidak menulis ke RAM Android dan dinonaktifkan saat RetroAchievements Hardcore aktif.", FLAG_WRAP_TEXT, true,
 		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
 	auto *valueEdit = root->Add(new TextEdit(valueText_, "Nilai memori", "Desimal atau hex, contoh 123 / 0x7B",
