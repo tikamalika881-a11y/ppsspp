@@ -186,6 +186,21 @@ std::vector<Result> GetResults() {
 	return snapshot;
 }
 
+ValueType GetValueType() {
+	ValueType type = ValueType::U32;
+	Core_RunOnCPUThread([&]() {
+		type = valueType;
+	});
+	return type;
+}
+
+void SetValueType(ValueType type) {
+	Core_RunOnCPUThread([&]() {
+		valueType = type;
+		results.clear();
+	});
+}
+
 void ResetCoreState() {
 	results.clear();
 }
