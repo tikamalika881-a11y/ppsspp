@@ -41,6 +41,7 @@
 static int CheatEvent = -1;
 static CWCheatEngine *cheatEngine;
 static bool cheatsEnabled;
+static int GetRefreshMs();
 using namespace SceCtrl;
 
 namespace MemorySearch {
@@ -198,8 +199,20 @@ bool SetFrozen(u32 address, bool frozen) {
 			if (result.address == address) {
 				result.frozen = frozen;
 				found = true;
+				if (frozen && Memory::IsActive() && Memory::IsValidRange(result.address, (u32)valueType)) {
+					if (ReadValue(result.address) != result.previousValue) {
+						WriteValue(result.address, result.previousValue);
+						if (currentMIPS) {
+							currentMIPS->InvalidateICacheRangeDeferred(result.address, (u32)valueType);
+						}
+					}
+				}
 				break;
 			}
+		}
+		if (found && CheatEvent >= 0) {
+			CoreTiming::RemoveEvent(CheatEvent);
+			CoreTiming::ScheduleEvent(msToCycles(GetRefreshMs()), CheatEvent, 0);
 		}
 	});
 	return found;
@@ -227,7 +240,9 @@ void ApplyFrozenValues() {
 		if (ReadValue(result.address) != result.previousValue) {
 			WriteValue(result.address, result.previousValue);
 			// A frozen value can be in executable memory too; invalidate its translated code.
-			currentMIPS->InvalidateICacheRangeDeferred(result.address, width);
+			if (currentMIPS) {
+				currentMIPS->InvalidateICacheRangeDeferred(result.address, width);
+			}
 		}
 	}
 }
