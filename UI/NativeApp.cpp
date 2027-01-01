@@ -736,6 +736,14 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 	INFO_LOG(Log::System, "Logging test");
 #endif
 
+#ifdef PPSSPP_MEMORY_SEARCH_BUILD
+	// Keep the Memory edition's PSP saves, config, and game data separate from the
+	// official PPSSPP installation by default. A user can still select another
+	// memory stick explicitly later through the storage picker.
+	g_Config.defaultCurrentDirectory = Path(savegame_dir);
+	g_Config.memStickDirectory = Path(savegame_dir) / "PSP";
+	File::CreateFullPath(g_Config.memStickDirectory);
+#else
 	// In Android 12 with scoped storage, due to the above, the external directory
 	// is no longer the plain root of external storage, but it's an app specific directory
 	// on external storage (g_extFilesDir).
@@ -746,6 +754,7 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 		g_Config.memStickDirectory = Path(external_dir);
 		g_Config.defaultCurrentDirectory = Path(external_dir);
 	}
+#endif
 
 	Path memstickDirFile = g_Config.internalDataDirectory / "memstick_dir.txt";
 	if (File::Exists(memstickDirFile)) {
