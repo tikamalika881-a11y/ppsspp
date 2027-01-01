@@ -203,6 +203,7 @@ void SetValueType(ValueType type) {
 
 void ResetCoreState() {
 	results.clear();
+	valueType = ValueType::U32;
 }
 
 void Reset() {
