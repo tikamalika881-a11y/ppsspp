@@ -741,7 +741,7 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 	// official PPSSPP installation by default. A user can still select another
 	// memory stick explicitly later through the storage picker.
 	g_Config.defaultCurrentDirectory = Path(savegame_dir);
-	g_Config.memStickDirectory = Path(savegame_dir) / "PSP";
+	g_Config.memStickDirectory = Path(savegame_dir);
 	File::CreateFullPath(g_Config.memStickDirectory);
 #else
 	// In Android 12 with scoped storage, due to the above, the external directory
