@@ -214,6 +214,9 @@ void Reset() {
 bool SetFrozen(u32 address, bool frozen) {
 	bool found = false;
 	Core_RunOnCPUThread([&]() {
+		if (frozen && Achievements::HardcoreModeActive()) {
+			return;
+		}
 		for (StoredResult &result : results) {
 			if (result.address == address) {
 				result.frozen = frozen;
