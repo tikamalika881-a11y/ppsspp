@@ -207,6 +207,8 @@ Summary FirstScan(ValueType type, u32 value);
 Summary FirstScanUnknown(ValueType type);
 Summary NextScan(Filter filter, u32 value);
 std::vector<Result> GetResults();
+bool SetResultValue(u32 address, u32 value);
+bool SetSavedValue(u32 address, ValueType type, u32 value);
 bool SaveResult(u32 address);
 bool RemoveSavedResult(u32 address, ValueType type);
 std::vector<SavedResult> LoadSavedResults();

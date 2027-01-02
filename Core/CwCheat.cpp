@@ -257,6 +257,88 @@ std::vector<Result> GetResults() {
 	return snapshot;
 }
 
+bool SetResultValue(u32 address, u32 value) {
+	bool changed = false;
+	bool savedChanged = false;
+	Core_RunOnCPUThread([&]() {
+		if (Achievements::HardcoreModeActive() || !Memory::IsActive() ||
+			!Memory::IsValidRange(address, (u32)valueType)) {
+			return;
+		}
+
+		const u32 maxValue = valueType == ValueType::U8 ? 0xFF :
+			(valueType == ValueType::U16 ? 0xFFFF : 0xFFFFFFFF);
+		if (value > maxValue) {
+			return;
+		}
+
+		WriteValue(address, value, valueType);
+		if (currentMIPS) {
+			currentMIPS->InvalidateICacheRangeDeferred(address, (u32)valueType);
+		}
+		for (StoredResult &result : results) {
+			if (result.address == address) {
+				result.previousValue = value;
+				changed = true;
+				break;
+			}
+		}
+		for (SavedResult &item : savedResults) {
+			if (item.address == address && item.type == valueType) {
+				item.value = value;
+				savedChanged = true;
+			}
+		}
+	});
+	if (savedChanged && !SaveSavedResults()) {
+		return false;
+	}
+	return changed;
+}
+
+bool SetSavedValue(u32 address, ValueType type, u32 value) {
+	bool changed = false;
+	Core_RunOnCPUThread([&]() {
+		if (Achievements::HardcoreModeActive() || !Memory::IsActive() ||
+			!Memory::IsValidRange(address, (u32)type)) {
+			return;
+		}
+
+		const u32 maxValue = type == ValueType::U8 ? 0xFF :
+			(type == ValueType::U16 ? 0xFFFF : 0xFFFFFFFF);
+		if (value > maxValue) {
+			return;
+		}
+
+		for (SavedResult &item : savedResults) {
+			if (item.address != address || item.type != type) {
+				continue;
+			}
+			WriteValue(address, value, type);
+			if (currentMIPS) {
+				currentMIPS->InvalidateICacheRangeDeferred(address, (u32)type);
+			}
+			item.value = value;
+
+			// Keep the active search result in sync if its address is also visible there.
+			if (type == valueType) {
+				for (StoredResult &result : results) {
+					if (result.address == address) {
+						result.previousValue = value;
+						break;
+					}
+				}
+			}
+			changed = true;
+			break;
+		}
+	});
+	if (changed && !SaveSavedResults()) {
+		return false;
+	}
+	return changed;
+}
+
 bool SaveResult(u32 address) {
 	bool saved = false;
 	Core_RunOnCPUThread([&]() {

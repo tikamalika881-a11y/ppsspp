@@ -64,7 +64,10 @@ std::string MemorySearchScreen::FilterLabel() const {
 }
 
 bool MemorySearchScreen::ParseValue(u32 *value) const {
-	std::string_view input(valueText_);
+	return ParseValueForType(valueText_, valueType_, value);
+}
+
+bool MemorySearchScreen::ParseValueForType(std::string_view input, MemorySearch::ValueType type, u32 *value) const {
 	while (!input.empty() && (input.front() == ' ' || input.front() == '\t')) {
 		input.remove_prefix(1);
 	}
@@ -90,14 +93,13 @@ bool MemorySearchScreen::ParseValue(u32 *value) const {
 		return false;
 	}
 
-	const u32 maxValue = (u32)valueType_ == 1 ? 0xFF : ((u32)valueType_ == 2 ? 0xFFFF : 0xFFFFFFFF);
+	const u32 maxValue = (u32)type == 1 ? 0xFF : ((u32)type == 2 ? 0xFFFF : 0xFFFFFFFF);
 	if (parsed > maxValue) {
 		return false;
 	}
 	*value = (u32)parsed;
 	return true;
 }
-
 void MemorySearchScreen::RunFirstScan() {
 	u32 value = 0;
 	if (!ParseValue(&value)) {
@@ -251,6 +253,7 @@ void MemorySearchScreen::CreateViews() {
 
 	page->Add(new TextView(statusText_, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
+	page->Add(new TextView("Setiap alamat memiliki aksi Ubah nilai, Simpan, dan Freeze.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	page->Add(new ItemHeader("Hasil pencarian"));
 	if (results_.empty()) {
 		page->Add(new TextView("Belum ada hasil. Mulai pencarian di atas.",
@@ -275,26 +278,47 @@ void MemorySearchScreen::CreateViews() {
 			std::snprintf(label, sizeof(label), "0x%08X | %u (0x%0*X)",
 				address, value, hexDigits, value);
 
+			page->Add(new TextView(label, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 			auto *row = page->Add(new LinearLayout(ORIENT_HORIZONTAL,
 				new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 			row->SetSpacing(5.0f);
-			auto *freeze = row->Add(new CheckBox(&results_[i].frozen, label));
+
+			auto *edit = row->Add(new Choice("Ubah nilai"));
+			edit->OnClick.Add([this, address, value](EventParams &) {
+				System_InputBoxGetString(inputDialogToken_, "Ubah nilai memori",
+					std::to_string(value), false, [this, address](std::string_view input, int) {
+						u32 newValue = 0;
+						if (!ParseValueForType(input, valueType_, &newValue)) {
+							statusText_ = "Nilai baru tidak valid untuk ukuran ini.";
+						} else if (MemorySearch::SetResultValue(address, newValue)) {
+							results_ = MemorySearch::GetResults();
+							savedResults_ = MemorySearch::GetSavedResults();
+							statusText_ = "Nilai RAM PSP berhasil diubah.";
+						} else {
+							statusText_ = "Gagal mengubah nilai. Pastikan game aktif dan Hardcore mati.";
+						}
+						RecreateViews();
+					});
+			});
+
+			auto *save = row->Add(new Choice("Simpan"));
+			save->OnClick.Add([this, address](EventParams &) {
+				if (MemorySearch::SaveResult(address)) {
+					savedResults_ = MemorySearch::GetSavedResults();
+					statusText_ = "Alamat dan nilai berhasil disimpan.";
+				} else {
+					statusText_ = "Gagal menyimpan alamat ke Memory Stick.";
+				}
+				RecreateViews();
+			});
+
+			auto *freeze = row->Add(new CheckBox(&results_[i].frozen, "Freeze"));
 			freeze->OnClick.Add([this, address, i](EventParams &) {
 				if (i < results_.size() && !MemorySearch::SetFrozen(address, results_[i].frozen)) {
 					results_[i].frozen = false;
 					statusText_ = "Freeze tidak tersedia saat Hardcore aktif.";
 					RecreateViews();
 				}
-			});
-			auto *save = row->Add(new Choice("Simpan"));
-			save->OnClick.Add([this, address](EventParams &) {
-				if (MemorySearch::SaveResult(address)) {
-					savedResults_ = MemorySearch::GetSavedResults();
-					statusText_ = "Alamat berhasil disimpan.";
-				} else {
-					statusText_ = "Gagal menyimpan alamat ke Memory Stick.";
-				}
-				RecreateViews();
 			});
 		}
 
@@ -344,10 +368,30 @@ void MemorySearchScreen::CreateViews() {
 			std::snprintf(label, sizeof(label), "0x%08X | %u (0x%0*X) [%d-bit]",
 				address, value, hexDigits, value, (int)type * 8);
 
+			page->Add(new TextView(label, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 			auto *row = page->Add(new LinearLayout(ORIENT_HORIZONTAL,
 				new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 			row->SetSpacing(5.0f);
-			auto *freeze = row->Add(new CheckBox(&savedResults_[i].frozen, label));
+
+			auto *edit = row->Add(new Choice("Ubah nilai"));
+			edit->OnClick.Add([this, address, value, type](EventParams &) {
+				System_InputBoxGetString(inputDialogToken_, "Ubah nilai tersimpan",
+					std::to_string(value), false, [this, address, type](std::string_view input, int) {
+						u32 newValue = 0;
+						if (!ParseValueForType(input, type, &newValue)) {
+							statusText_ = "Nilai baru tidak valid untuk ukuran alamat ini.";
+						} else if (MemorySearch::SetSavedValue(address, type, newValue)) {
+							savedResults_ = MemorySearch::GetSavedResults();
+							results_ = MemorySearch::GetResults();
+							statusText_ = "Nilai berhasil diubah dan daftar tersimpan diperbarui.";
+						} else {
+							statusText_ = "Gagal mengubah nilai tersimpan. Pastikan game aktif dan Hardcore mati.";
+						}
+						RecreateViews();
+					});
+			});
+
+			auto *freeze = row->Add(new CheckBox(&savedResults_[i].frozen, "Freeze"));
 			freeze->OnClick.Add([this, address, type, i](EventParams &) {
 				if (i >= savedResults_.size()) {
 					return;

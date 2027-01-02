@@ -23,6 +23,7 @@ private:
 	void RunNextScan();
 	void ResetSearch();
 	bool ParseValue(u32 *value) const;
+	bool ParseValueForType(std::string_view input, MemorySearch::ValueType type, u32 *value) const;
 	std::string TypeLabel() const;
 	std::string FilterLabel() const;
 
