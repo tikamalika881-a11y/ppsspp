@@ -4,6 +4,16 @@ on:
   push:
     branches:
       - memory-search-isolated-build
+      - apk-build-trigger
+  pull_request:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/memory-search-apk.yml'
+      - 'Core/**'
+      - 'UI/**'
+      - 'android/**'
+      - 'CMakeLists.txt'
   workflow_dispatch:
     inputs:
       buildVariant:
