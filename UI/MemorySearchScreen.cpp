@@ -24,6 +24,10 @@ std::string MemorySearchScreen::FilterLabel() const {
 	switch (filter_) {
 	case MemorySearch::Filter::Exact:
 		return "Filter berikutnya: Nilai tepat";
+	case MemorySearch::Filter::GreaterThan:
+		return "Filter berikutnya: Lebih besar dari";
+	case MemorySearch::Filter::LessThan:
+		return "Filter berikutnya: Lebih kecil dari";
 	case MemorySearch::Filter::Changed:
 		return "Filter berikutnya: Berubah";
 	case MemorySearch::Filter::Unchanged:
@@ -96,7 +100,9 @@ void MemorySearchScreen::RunNextScan() {
 	}
 
 	u32 value = 0;
-	if (filter_ == MemorySearch::Filter::Exact && !ParseValue(&value)) {
+	const bool needsCompareValue = filter_ == MemorySearch::Filter::Exact ||
+		filter_ == MemorySearch::Filter::GreaterThan || filter_ == MemorySearch::Filter::LessThan;
+	if (needsCompareValue && !ParseValue(&value)) {
 		statusText_ = "Masukkan nilai desimal atau hex yang valid untuk filter Nilai tepat.";
 		RecreateViews();
 		return;
@@ -166,14 +172,25 @@ void MemorySearchScreen::CreateViews() {
 		RecreateViews();
 	});
 
-	auto *firstScan = root->Add(new Choice("Pencarian pertama"));
+	auto *firstScan = root->Add(new Choice("Cari nilai persis"));
 	firstScan->OnClick.Add([this](EventParams &) {
 		RunFirstScan();
 	});
 
+	auto *unknownScan = root->Add(new Choice("Pencarian pertama: nilai belum diketahui"));
+	unknownScan->OnClick.Add([this](EventParams &) {
+		const MemorySearch::Summary summary = MemorySearch::FirstScanUnknown(valueType_);
+		results_ = MemorySearch::GetResults();
+		char status[192];
+		std::snprintf(status, sizeof(status), "Pencarian awal selesai: %zu lokasi. Menampilkan %zu hasil sampel.",
+			summary.matches, summary.stored);
+		statusText_ = status;
+		RecreateViews();
+	});
+
 	auto *filterChoice = root->Add(new Choice(FilterLabel()));
 	filterChoice->OnClick.Add([this](EventParams &) {
-		const int next = ((int)filter_ + 1) % 5;
+		const int next = ((int)filter_ + 1) % 7;
 		filter_ = (MemorySearch::Filter)next;
 		RecreateViews();
 	});
@@ -183,7 +200,7 @@ void MemorySearchScreen::CreateViews() {
 		RunNextScan();
 	});
 
-	auto *reset = root->Add(new Choice("Reset pencarian / lepas semua freeze"));
+	auto *reset = root->Add(new Choice("Reset pencarian aktif"));
 	reset->OnClick.Add([this](EventParams &) {
 		ResetSearch();
 	});
@@ -204,7 +221,7 @@ void MemorySearchScreen::CreateViews() {
 		list->Add(new TextView("Belum ada hasil. Cari nilai yang terlihat di dalam game.",
 			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	} else {
-	for (size_t i = 0; i < results_.size(); ++i) {
+		for (size_t i = 0; i < results_.size(); ++i) {
 		const u32 address = results_[i].address;
 		const u32 value = results_[i].value;
 		const int hexDigits = (int)valueType_ * 2;
@@ -212,7 +229,6 @@ void MemorySearchScreen::CreateViews() {
 		std::snprintf(label, sizeof(label), "0x%08X  |  %u  (0x%0*X)",
 			address, value, hexDigits, value);
 
-		auto *freeze = list->Add(new CheckBox(&results_[i].frozen, label));
 		auto *row = list->Add(new LinearLayout(ORIENT_HORIZONTAL,
 			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		row->SetSpacing(4.0f);

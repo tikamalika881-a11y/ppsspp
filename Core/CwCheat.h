@@ -177,6 +177,8 @@ enum class ValueType : u32 {
 
 enum class Filter : u8 {
 	Exact,
+	GreaterThan,
+	LessThan,
 	Changed,
 	Unchanged,
 	Increased,
@@ -202,6 +204,7 @@ struct Summary {
 };
 
 Summary FirstScan(ValueType type, u32 value);
+Summary FirstScanUnknown(ValueType type);
 Summary NextScan(Filter filter, u32 value);
 std::vector<Result> GetResults();
 bool SaveResult(u32 address);

@@ -150,6 +150,46 @@ Summary FirstScan(ValueType type, u32 value) {
 	return summary;
 }
 
+Summary FirstScanUnknown(ValueType type) {
+	Summary summary{};
+	Core_RunOnCPUThread([&]() {
+		results.clear();
+		valueType = type;
+		if (!Memory::IsActive() || !Memory::base || Memory::g_MemorySize == 0) {
+			return;
+		}
+
+		const u32 width = (u32)valueType;
+		const u64 memorySize = Memory::g_MemorySize;
+		size_t matchCount = 0;
+		std::mt19937 random(0x50505350);
+
+		// Unknown initial value: capture a baseline for every aligned PSP RAM location.
+		for (u64 offset = 0; offset + width <= memorySize; offset += width) {
+			const u32 address = PSP_RAM_BASE + (u32)offset;
+			if (!Memory::IsValidRange(address, width)) {
+				continue;
+			}
+
+			++matchCount;
+			StoredResult found{address, ReadValue(address, valueType), false};
+			if (results.size() < MAX_STORED_RESULTS) {
+				results.push_back(found);
+			} else {
+				std::uniform_int_distribution<size_t> choose(0, matchCount - 1);
+				const size_t slot = choose(random);
+				if (slot < MAX_STORED_RESULTS) {
+					results[slot] = found;
+				}
+			}
+		}
+
+		summary.matches = matchCount;
+		summary.stored = results.size();
+	});
+	return summary;
+}
+
 Summary NextScan(Filter filter, u32 value) {
 	Summary summary{};
 	Core_RunOnCPUThread([&]() {
@@ -170,6 +210,12 @@ Summary NextScan(Filter filter, u32 value) {
 			switch (filter) {
 			case Filter::Exact:
 				keep = current == value;
+				break;
+			case Filter::GreaterThan:
+				keep = current > value;
+				break;
+			case Filter::LessThan:
+				keep = current < value;
 				break;
 			case Filter::Changed:
 				keep = current != it->previousValue;
