@@ -130,6 +130,8 @@ list(APPEND UISource
 	UploadScreen.cpp
 	CwCheatScreen.h
 	CwCheatScreen.cpp
+	MemorySearchScreen.h
+	MemorySearchScreen.cpp
 	FirmwareScreen.h
 	FirmwareScreen.cpp
 	InstallUpdateScreen.h

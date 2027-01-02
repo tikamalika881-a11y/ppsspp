@@ -164,3 +164,65 @@ protected:
 	bool gameRiskyEnabled_ = false;
 	bool cheatEnabled_ = false;
 };
+
+
+// Search and freeze values in the emulated PSP memory map. All operations that touch
+// emulated memory are serialized onto the CPU thread.
+namespace MemorySearch {
+enum class ValueType : u32 {
+	U8 = 1,
+	U16 = 2,
+	U32 = 4,
+};
+
+enum class Filter : u8 {
+	Exact,
+	GreaterThan,
+	LessThan,
+	Changed,
+	Unchanged,
+	Increased,
+	Decreased,
+};
+
+struct Result {
+	u32 address = 0;
+	u32 value = 0;
+	bool frozen = false;
+};
+
+struct SavedResult {
+	u32 address = 0;
+	u32 value = 0;
+	ValueType type = ValueType::U32;
+	bool frozen = false;
+};
+
+struct Summary {
+	size_t matches = 0;
+	size_t stored = 0;
+};
+
+Summary FirstScan(ValueType type, u32 value);
+Summary FirstScanUnknown(ValueType type);
+Summary NextScan(Filter filter, u32 value);
+std::vector<Result> GetResults();
+bool SetResultValue(u32 address, u32 value);
+bool SetSavedValue(u32 address, ValueType type, u32 value);
+bool SaveResult(u32 address);
+bool RemoveSavedResult(u32 address, ValueType type);
+std::vector<SavedResult> LoadSavedResults();
+std::vector<SavedResult> GetSavedResults();
+bool SaveSavedResults();
+bool SetSavedFrozen(u32 address, ValueType type, bool frozen);
+ValueType GetValueType();
+void SetValueType(ValueType type);
+void Reset();
+// Call only from a quiescent core lifecycle transition or the CPU thread.
+void ResetCoreState();
+bool SetFrozen(u32 address, bool frozen);
+
+// CPU-thread-only helpers used by the existing cheat timing event.
+bool HasFrozenValues();
+void ApplyFrozenValues();
+}  // namespace MemorySearch

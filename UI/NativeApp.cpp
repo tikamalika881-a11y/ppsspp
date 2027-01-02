@@ -736,9 +736,9 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 	INFO_LOG(Log::System, "Logging test");
 #endif
 
-	// In Android 12 with scoped storage, due to the above, the external directory
-	// is no longer the plain root of external storage, but it's an app specific directory
-	// on external storage (g_extFilesDir).
+	// Use PPSSPP's normal Android storage behavior. A different application ID
+	// prevents this edition from replacing the official app during installation.
+	// In Android 12 with scoped storage, the external directory is app-specific.
 	if (System_GetPropertyBool(SYSPROP_ANDROID_SCOPED_STORAGE)) {
 		// There's no sensible default directory. Let the user browse for files.
 		g_Config.defaultCurrentDirectory.clear();

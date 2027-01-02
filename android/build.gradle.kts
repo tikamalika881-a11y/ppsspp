@@ -118,7 +118,7 @@ android {
 	}
 
 	defaultConfig {
-		applicationId = "org.ppsspp.ppsspp"
+		applicationId = "org.ppsspp.ppsspp.memory"
 		// Access the git version info via the extension
 		if (gitVersionName != "unknown") {
 			println("INFO: Overriding Android Version Name, Code: $gitVersionName $gitVersionCode")
@@ -193,26 +193,7 @@ android {
 	productFlavors {
 		create("normal") {
 			isDefault = true
-			applicationId = "org.ppsspp.ppsspp"
-			dimension = "variant"
-			externalNativeBuild {
-				cmake {
-					arguments.addAll(listOf(
-						"-DANDROID=true",
-						"-DANDROID_PLATFORM=android-21",
-						"-DANDROID_TOOLCHAIN=clang",
-						"-DANDROID_CPP_FEATURES=",
-						"-DANDROID_STL=c++_shared"
-					))
-				}
-			}
-			ndk {
-				abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86_64"))
-				// debugSymbolLevel = "FULL"  // These don't actually help much in the Google Play crash report. We do still have symbols locally.
-			}
-		}
-		create("gold") {
-			applicationId = "org.ppsspp.ppssppgold"
+			applicationId = "org.ppsspp.ppsspp.memory"
 			dimension = "variant"
 			externalNativeBuild {
 				cmake {
@@ -222,6 +203,27 @@ android {
 						"-DANDROID_TOOLCHAIN=clang",
 						"-DANDROID_CPP_FEATURES=",
 						"-DANDROID_STL=c++_shared",
+						"-DPPSSPP_MEMORY_SEARCH_BUILD=ON"
+					))
+				}
+			}
+			ndk {
+				abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86_64"))
+				// debugSymbolLevel = "FULL"  // These don't actually help much in the Google Play crash report. We do still have symbols locally.
+			}
+		}
+		create("gold") {
+			applicationId = "org.ppsspp.ppssppgold.memory"
+			dimension = "variant"
+			externalNativeBuild {
+				cmake {
+					arguments.addAll(listOf(
+						"-DANDROID=true",
+						"-DANDROID_PLATFORM=android-21",
+						"-DANDROID_TOOLCHAIN=clang",
+						"-DANDROID_CPP_FEATURES=",
+						"-DANDROID_STL=c++_shared",
+						"-DPPSSPP_MEMORY_SEARCH_BUILD=ON",
 						"-DGOLD=TRUE"
 					))
 				}
@@ -232,7 +234,7 @@ android {
 			}
 		}
 		create("legacy") {
-			applicationId = "org.ppsspp.ppsspplegacy"
+			applicationId = "org.ppsspp.ppsspplegacy.memory"
 			dimension = "variant"
 			targetSdk = 29  // To avoid scoped storage, which is the point of the legacy APK
 			externalNativeBuild {
@@ -243,6 +245,7 @@ android {
 						"-DANDROID_TOOLCHAIN=clang",
 						"-DANDROID_CPP_FEATURES=",
 						"-DANDROID_STL=c++_shared",
+						"-DPPSSPP_MEMORY_SEARCH_BUILD=ON",
 						"-DANDROID_LEGACY=TRUE"
 					))
 				}
@@ -253,7 +256,7 @@ android {
 			}
 		}
 		create("vr") {
-			applicationId = "org.ppsspp.ppssppvr"
+			applicationId = "org.ppsspp.ppssppvr.memory"
 			dimension = "variant"
 			targetSdk = 29  // To avoid scoped storage, which doesn't work properly on Oculus
 			externalNativeBuild {
@@ -264,6 +267,7 @@ android {
 						"-DANDROID_TOOLCHAIN=clang",
 						"-DANDROID_CPP_FEATURES=",
 						"-DANDROID_STL=c++_shared",
+						"-DPPSSPP_MEMORY_SEARCH_BUILD=ON",
 						"-DOPENXR=TRUE",
 						"-DANDROID_LEGACY=TRUE"
 					))
