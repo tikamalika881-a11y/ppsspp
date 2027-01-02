@@ -1,12 +1,35 @@
+#include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <string_view>
 
+#include "Common/System/Request.h"
 #include "Common/UI/ScrollView.h"
 #include "Common/UI/View.h"
 #include "Common/UI/ViewGroup.h"
 #include "UI/MemorySearchScreen.h"
+
+MemorySearchScreen::MemorySearchScreen()
+	: inputDialogToken_(g_requestManager.GenerateRequesterToken()) {
+}
+
+MemorySearchScreen::~MemorySearchScreen() {
+	// Prevent an outstanding Android input dialog from calling back into a destroyed screen.
+	if (inputDialogToken_ >= 0) {
+		g_requestManager.ForgetRequestsWithToken(inputDialogToken_);
+	}
+}
+
+bool MemorySearchScreen::key(const KeyInput &key) {
+	// UIScreen does not automatically close itself on Escape/Back. Handle it here
+	// so Android's system Back button reliably returns to the game.
+	if ((key.flags & KeyInputFlags::DOWN) && UI::IsEscapeKey(key)) {
+		TriggerFinish(DR_BACK);
+		return true;
+	}
+	return UIScreen::key(key);
+}
 
 std::string MemorySearchScreen::TypeLabel() const {
 	switch (valueType_) {
@@ -23,21 +46,21 @@ std::string MemorySearchScreen::TypeLabel() const {
 std::string MemorySearchScreen::FilterLabel() const {
 	switch (filter_) {
 	case MemorySearch::Filter::Exact:
-		return "Filter berikutnya: Nilai tepat";
+		return "Filter: Nilai tepat";
 	case MemorySearch::Filter::GreaterThan:
-		return "Filter berikutnya: Lebih besar dari";
+		return "Filter: Lebih besar dari";
 	case MemorySearch::Filter::LessThan:
-		return "Filter berikutnya: Lebih kecil dari";
+		return "Filter: Lebih kecil dari";
 	case MemorySearch::Filter::Changed:
-		return "Filter berikutnya: Berubah";
+		return "Filter: Berubah";
 	case MemorySearch::Filter::Unchanged:
-		return "Filter berikutnya: Tidak berubah";
+		return "Filter: Tidak berubah";
 	case MemorySearch::Filter::Increased:
-		return "Filter berikutnya: Meningkat";
+		return "Filter: Meningkat";
 	case MemorySearch::Filter::Decreased:
-		return "Filter berikutnya: Menurun";
+		return "Filter: Menurun";
 	}
-	return "Filter berikutnya";
+	return "Pilih filter";
 }
 
 bool MemorySearchScreen::ParseValue(u32 *value) const {
@@ -78,15 +101,27 @@ bool MemorySearchScreen::ParseValue(u32 *value) const {
 void MemorySearchScreen::RunFirstScan() {
 	u32 value = 0;
 	if (!ParseValue(&value)) {
-		statusText_ = "Nilai tidak valid. Gunakan angka desimal atau format hex seperti 0x7B.";
+		statusText_ = "Nilai tidak valid. Contoh: 123 atau 0x7B.";
 		RecreateViews();
 		return;
 	}
 
 	const MemorySearch::Summary summary = MemorySearch::FirstScan(valueType_, value);
 	results_ = MemorySearch::GetResults();
-	char status[192];
-	std::snprintf(status, sizeof(status), "Pencarian selesai: %zu kecocokan. Menampilkan %zu hasil sampel.",
+	resultPage_ = 0;
+	char status[160];
+	std::snprintf(status, sizeof(status), "Ditemukan %zu kecocokan. Sampel disimpan: %zu.",
+		summary.matches, summary.stored);
+	statusText_ = status;
+	RecreateViews();
+}
+
+void MemorySearchScreen::RunUnknownScan() {
+	const MemorySearch::Summary summary = MemorySearch::FirstScanUnknown(valueType_);
+	results_ = MemorySearch::GetResults();
+	resultPage_ = 0;
+	char status[160];
+	std::snprintf(status, sizeof(status), "Pencarian awal: %zu lokasi. Sampel: %zu.",
 		summary.matches, summary.stored);
 	statusText_ = status;
 	RecreateViews();
@@ -94,7 +129,7 @@ void MemorySearchScreen::RunFirstScan() {
 
 void MemorySearchScreen::RunNextScan() {
 	if (results_.empty()) {
-		statusText_ = "Lakukan Pencarian pertama sebelum menyaring hasil.";
+		statusText_ = "Mulai pencarian pertama sebelum menyaring.";
 		RecreateViews();
 		return;
 	}
@@ -103,15 +138,16 @@ void MemorySearchScreen::RunNextScan() {
 	const bool needsCompareValue = filter_ == MemorySearch::Filter::Exact ||
 		filter_ == MemorySearch::Filter::GreaterThan || filter_ == MemorySearch::Filter::LessThan;
 	if (needsCompareValue && !ParseValue(&value)) {
-		statusText_ = "Masukkan nilai desimal atau hex yang valid untuk filter Nilai tepat.";
+		statusText_ = "Masukkan nilai pembanding yang valid.";
 		RecreateViews();
 		return;
 	}
 
 	const MemorySearch::Summary summary = MemorySearch::NextScan(filter_, value);
 	results_ = MemorySearch::GetResults();
-	char status[192];
-	std::snprintf(status, sizeof(status), "Penyaringan selesai: %zu hasil tersisa.", summary.matches);
+	resultPage_ = 0;
+	char status[160];
+	std::snprintf(status, sizeof(status), "Penyaringan selesai. Hasil tersisa: %zu.", summary.matches);
 	statusText_ = status;
 	RecreateViews();
 }
@@ -119,9 +155,10 @@ void MemorySearchScreen::RunNextScan() {
 void MemorySearchScreen::ResetSearch() {
 	MemorySearch::Reset();
 	results_.clear();
+	resultPage_ = 0;
 	filter_ = MemorySearch::Filter::Changed;
 	savedResults_ = MemorySearch::GetSavedResults();
-	statusText_ = "Pencarian aktif direset. Daftar alamat tersimpan tetap aman.";
+	statusText_ = "Pencarian aktif direset. Daftar tersimpan tidak dihapus.";
 	RecreateViews();
 }
 
@@ -135,25 +172,38 @@ void MemorySearchScreen::CreateViews() {
 		initialized_ = true;
 	}
 
-	auto *root = new LinearLayout(ORIENT_VERTICAL);
-	root->SetSpacing(6.0f);
-	root->SetPadding(Margins(12, 12, 12, 12));
-	root_ = root;
+	// A single outer ScrollView keeps the controls and both lists in one flow.
+	// The previous two weighted inner ScrollViews overflowed and drew over each other.
+	auto *pageScroll = new ScrollView(ORIENT_VERTICAL,
+		new LinearLayoutParams(FILL_PARENT, FILL_PARENT));
+	root_ = pageScroll;
 
-	root->Add(new TextView("Pencarian Memori PSP", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-	root->Add(new TextView("Pencarian membaca RAM PSP yang sedang diemulasikan.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-	root->Add(new TextView("Cari nilai persis atau mulai dari nilai belum diketahui, lalu saring dengan pembanding seperti GameGuardian.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-	root->Add(new TextView("Freeze hanya memengaruhi memori PSP, bukan RAM Android.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-	root->Add(new TextView("Freeze tidak tersedia saat RetroAchievements Hardcore aktif.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	auto *page = new LinearLayout(ORIENT_VERTICAL,
+		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
+	page->SetSpacing(5.0f);
+	page->SetPadding(Margins(10, 10, 10, 10));
+	pageScroll->Add(page);
 
-	auto *valueEdit = root->Add(new TextEdit(valueText_, "Nilai memori", "Desimal atau hex, contoh 123 / 0x7B",
+	auto *toolbar = page->Add(new LinearLayout(ORIENT_HORIZONTAL,
+		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	toolbar->SetSpacing(8.0f);
+	auto *back = toolbar->Add(new Choice("Kembali ke game"));
+	back->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
+	toolbar->Add(new TextView("Pencarian Memori PSP",
+		new LinearLayoutParams(1.0f, WRAP_CONTENT)));
+
+	auto *valueEdit = page->Add(new TextEdit(valueText_, "Nilai memori PSP",
+		"Ketuk untuk memasukkan desimal / 0xHEX",
 		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	valueEdit->SetMaxLen(10);
+	// TextEdit has no direct Android soft-keyboard integration. This routes taps
+	// to PPSSPP's native Android input dialog, which raises the system keyboard.
+	valueEdit->SetUseInputDialog(inputDialogToken_);
 	valueEdit->OnTextChange.Add([this, valueEdit](EventParams &) {
 		valueText_ = valueEdit->GetText();
 	});
 
-	auto *typeChoice = root->Add(new Choice(TypeLabel()));
+	auto *typeChoice = page->Add(new Choice(TypeLabel()));
 	typeChoice->OnClick.Add([this](EventParams &) {
 		switch (valueType_) {
 		case MemorySearch::ValueType::U8:
@@ -169,115 +219,135 @@ void MemorySearchScreen::CreateViews() {
 		}
 		MemorySearch::SetValueType(valueType_);
 		results_.clear();
-		statusText_ = "Ukuran nilai berubah. Mulai Pencarian pertama lagi.";
+		resultPage_ = 0;
+		statusText_ = "Ukuran berubah. Mulai pencarian pertama lagi.";
 		RecreateViews();
 	});
 
-	auto *firstScan = root->Add(new Choice("Cari nilai persis"));
+	auto *firstScan = page->Add(new Choice("Cari nilai persis"));
 	firstScan->OnClick.Add([this](EventParams &) {
 		RunFirstScan();
 	});
 
-	auto *unknownScan = root->Add(new Choice("Pencarian pertama: nilai belum diketahui"));
+	auto *unknownScan = page->Add(new Choice("Pencarian awal: nilai belum diketahui"));
 	unknownScan->OnClick.Add([this](EventParams &) {
-		const MemorySearch::Summary summary = MemorySearch::FirstScanUnknown(valueType_);
-		results_ = MemorySearch::GetResults();
-		char status[192];
-		std::snprintf(status, sizeof(status), "Pencarian awal selesai: %zu lokasi. Menampilkan %zu hasil sampel.",
-			summary.matches, summary.stored);
-		statusText_ = status;
-		RecreateViews();
+		RunUnknownScan();
 	});
 
-	auto *filterChoice = root->Add(new Choice(FilterLabel()));
+	auto *filterChoice = page->Add(new Choice(FilterLabel()));
 	filterChoice->OnClick.Add([this](EventParams &) {
-		const int next = ((int)filter_ + 1) % 7;
-		filter_ = (MemorySearch::Filter)next;
+		filter_ = (MemorySearch::Filter)(((int)filter_ + 1) % 7);
 		RecreateViews();
 	});
 
-	auto *nextScan = root->Add(new Choice("Saring hasil"));
+	auto *nextScan = page->Add(new Choice("Saring hasil"));
 	nextScan->OnClick.Add([this](EventParams &) {
 		RunNextScan();
 	});
 
-	auto *reset = root->Add(new Choice("Reset pencarian aktif"));
+	auto *reset = page->Add(new Choice("Reset pencarian aktif"));
 	reset->OnClick.Add([this](EventParams &) {
 		ResetSearch();
 	});
 
-	root->Add(new TextView(statusText_, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-	root->Add(new ItemHeader("Hasil (nilai desimal dan hex)"));
+	page->Add(new TextView(statusText_, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
-	auto *scroll = root->Add(new ScrollView(ORIENT_VERTICAL,
-		new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
-	scroll->SetTag("MemorySearchResults");
-
-	auto *list = new LinearLayoutList(ORIENT_VERTICAL,
-		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
-	list->SetSpacing(2.0f);
-	scroll->Add(list);
-
+	page->Add(new ItemHeader("Hasil pencarian"));
 	if (results_.empty()) {
-		list->Add(new TextView("Belum ada hasil. Cari nilai yang terlihat di dalam game.",
+		page->Add(new TextView("Belum ada hasil. Mulai pencarian di atas.",
 			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	} else {
-		for (size_t i = 0; i < results_.size(); ++i) {
-		const u32 address = results_[i].address;
-		const u32 value = results_[i].value;
-		const int hexDigits = (int)valueType_ * 2;
-		char label[128];
-		std::snprintf(label, sizeof(label), "0x%08X  |  %u  (0x%0*X)",
-			address, value, hexDigits, value);
+		const size_t pages = (results_.size() + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE;
+		if (resultPage_ >= pages) {
+			resultPage_ = pages - 1;
+		}
+		const size_t begin = resultPage_ * ROWS_PER_PAGE;
+		const size_t end = std::min(results_.size(), begin + ROWS_PER_PAGE);
+		char pageLabel[96];
+		std::snprintf(pageLabel, sizeof(pageLabel), "Menampilkan %zu-%zu dari %zu (halaman %zu/%zu).",
+			begin + 1, end, results_.size(), resultPage_ + 1, pages);
+		page->Add(new TextView(pageLabel, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
-		auto *row = list->Add(new LinearLayout(ORIENT_HORIZONTAL,
-			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-		row->SetSpacing(4.0f);
-		auto *freeze = row->Add(new CheckBox(&results_[i].frozen, label));
-		freeze->OnClick.Add([this, address, i](EventParams &) {
-			if (i < results_.size() && !MemorySearch::SetFrozen(address, results_[i].frozen)) {
-				results_[i].frozen = false;
-				statusText_ = "Freeze tidak tersedia saat Hardcore aktif.";
+		for (size_t i = begin; i < end; ++i) {
+			const u32 address = results_[i].address;
+			const u32 value = results_[i].value;
+			const int hexDigits = (int)valueType_ * 2;
+			char label[128];
+			std::snprintf(label, sizeof(label), "0x%08X | %u (0x%0*X)",
+				address, value, hexDigits, value);
+
+			auto *row = page->Add(new LinearLayout(ORIENT_HORIZONTAL,
+				new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+			row->SetSpacing(5.0f);
+			auto *freeze = row->Add(new CheckBox(&results_[i].frozen, label));
+			freeze->OnClick.Add([this, address, i](EventParams &) {
+				if (i < results_.size() && !MemorySearch::SetFrozen(address, results_[i].frozen)) {
+					results_[i].frozen = false;
+					statusText_ = "Freeze tidak tersedia saat Hardcore aktif.";
+					RecreateViews();
+				}
+			});
+			auto *save = row->Add(new Choice("Simpan"));
+			save->OnClick.Add([this, address](EventParams &) {
+				if (MemorySearch::SaveResult(address)) {
+					savedResults_ = MemorySearch::GetSavedResults();
+					statusText_ = "Alamat berhasil disimpan.";
+				} else {
+					statusText_ = "Gagal menyimpan alamat ke Memory Stick.";
+				}
 				RecreateViews();
+			});
+		}
+
+		if (pages > 1) {
+			auto *nav = page->Add(new LinearLayout(ORIENT_HORIZONTAL,
+				new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+			nav->SetSpacing(6.0f);
+			if (resultPage_ > 0) {
+				auto *previous = nav->Add(new Choice("Hasil sebelumnya"));
+				previous->OnClick.Add([this](EventParams &) {
+					--resultPage_;
+					RecreateViews();
+				});
 			}
-		});
-		auto *save = row->Add(new Choice("Simpan"));
-		save->OnClick.Add([this, address](EventParams &) {
-			if (MemorySearch::SaveResult(address)) {
-				savedResults_ = MemorySearch::GetSavedResults();
-				statusText_ = "Alamat berhasil disimpan ke daftar game ini.";
-			} else {
-				statusText_ = "Alamat tidak ditemukan di hasil pencarian.";
+			if (resultPage_ + 1 < pages) {
+				auto *next = nav->Add(new Choice("Hasil berikutnya"));
+				next->OnClick.Add([this](EventParams &) {
+					++resultPage_;
+					RecreateViews();
+				});
 			}
-			RecreateViews();
-		});
-	}
+		}
 	}
 
-	root->Add(new ItemHeader("Daftar tersimpan (otomatis disimpan di PSP/Cheats)"));
+	page->Add(new ItemHeader("Daftar tersimpan"));
 	if (savedResults_.empty()) {
-		root->Add(new TextView("Belum ada alamat tersimpan. Tekan Simpan pada hasil pencarian.",
+		page->Add(new TextView("Belum ada alamat tersimpan. Tekan Simpan pada hasil.",
 			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	} else {
-		auto *savedScroll = root->Add(new ScrollView(ORIENT_VERTICAL,
-			new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
-		auto *savedList = new LinearLayoutList(ORIENT_VERTICAL,
-			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
-		savedList->SetSpacing(2.0f);
-		savedScroll->Add(savedList);
+		const size_t pages = (savedResults_.size() + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE;
+		if (savedPage_ >= pages) {
+			savedPage_ = pages - 1;
+		}
+		const size_t begin = savedPage_ * ROWS_PER_PAGE;
+		const size_t end = std::min(savedResults_.size(), begin + ROWS_PER_PAGE);
+		char pageLabel[96];
+		std::snprintf(pageLabel, sizeof(pageLabel), "Alamat tersimpan: %zu (halaman %zu/%zu).",
+			savedResults_.size(), savedPage_ + 1, pages);
+		page->Add(new TextView(pageLabel, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
-		for (size_t i = 0; i < savedResults_.size(); ++i) {
+		for (size_t i = begin; i < end; ++i) {
 			const u32 address = savedResults_[i].address;
 			const u32 value = savedResults_[i].value;
 			const MemorySearch::ValueType type = savedResults_[i].type;
 			const int hexDigits = (int)type * 2;
-			char label[160];
-			std::snprintf(label, sizeof(label), "0x%08X  |  %u  (0x%0*X)  [%d-bit]",
+			char label[144];
+			std::snprintf(label, sizeof(label), "0x%08X | %u (0x%0*X) [%d-bit]",
 				address, value, hexDigits, value, (int)type * 8);
 
-			auto *row = savedList->Add(new LinearLayout(ORIENT_HORIZONTAL,
+			auto *row = page->Add(new LinearLayout(ORIENT_HORIZONTAL,
 				new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-			row->SetSpacing(4.0f);
+			row->SetSpacing(5.0f);
 			auto *freeze = row->Add(new CheckBox(&savedResults_[i].frozen, label));
 			freeze->OnClick.Add([this, address, type, i](EventParams &) {
 				if (i >= savedResults_.size()) {
@@ -293,9 +363,32 @@ void MemorySearchScreen::CreateViews() {
 			remove->OnClick.Add([this, address, type](EventParams &) {
 				MemorySearch::RemoveSavedResult(address, type);
 				savedResults_ = MemorySearch::GetSavedResults();
-				statusText_ = "Alamat dihapus dari daftar tersimpan.";
+				statusText_ = "Alamat dihapus dari daftar.";
+				if (savedPage_ > 0 && savedPage_ * ROWS_PER_PAGE >= savedResults_.size()) {
+					--savedPage_;
+				}
 				RecreateViews();
 			});
+		}
+
+		if (pages > 1) {
+			auto *nav = page->Add(new LinearLayout(ORIENT_HORIZONTAL,
+				new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+			nav->SetSpacing(6.0f);
+			if (savedPage_ > 0) {
+				auto *previous = nav->Add(new Choice("Sebelumnya"));
+				previous->OnClick.Add([this](EventParams &) {
+					--savedPage_;
+					RecreateViews();
+				});
+			}
+			if (savedPage_ + 1 < pages) {
+				auto *next = nav->Add(new Choice("Berikutnya"));
+				next->OnClick.Add([this](EventParams &) {
+					++savedPage_;
+					RecreateViews();
+				});
+			}
 		}
 	}
 }
