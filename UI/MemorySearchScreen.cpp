@@ -189,8 +189,7 @@ void MemorySearchScreen::CreateViews() {
 	toolbar->SetSpacing(8.0f);
 	auto *back = toolbar->Add(new Choice("Kembali ke game"));
 	back->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
-	toolbar->Add(new TextView("Pencarian Memori PSP",
-		new LinearLayoutParams(1.0f, WRAP_CONTENT)));
+	page->Add(new ItemHeader("Pencarian Memori PSP"));
 
 	auto *valueEdit = page->Add(new TextEdit(valueText_, "Nilai memori PSP",
 		"Ketuk untuk memasukkan desimal / 0xHEX",
