@@ -142,6 +142,7 @@ void MemorySearchScreen::CreateViews() {
 
 	root->Add(new TextView("Pencarian Memori PSP", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	root->Add(new TextView("Pencarian membaca RAM PSP yang sedang diemulasikan.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	root->Add(new TextView("Cari nilai persis atau mulai dari nilai belum diketahui, lalu saring dengan pembanding seperti GameGuardian.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	root->Add(new TextView("Freeze hanya memengaruhi memori PSP, bukan RAM Android.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	root->Add(new TextView("Freeze tidak tersedia saat RetroAchievements Hardcore aktif.", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
