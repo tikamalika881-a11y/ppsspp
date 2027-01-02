@@ -57,6 +57,7 @@ struct StoredResult {
 
 std::vector<StoredResult> results;
 std::vector<SavedResult> savedResults;
+bool savedResultsLoaded = false;
 ValueType valueType = ValueType::U32;
 
 u32 ReadValue(u32 address, ValueType type) {
@@ -275,8 +276,8 @@ bool SaveResult(u32 address) {
 			break;
 		}
 	});
-	if (saved) {
-		SaveSavedResults();
+	if (saved && !SaveSavedResults()) {
+		return false;
 	}
 	return saved;
 }
@@ -297,6 +298,14 @@ bool RemoveSavedResult(u32 address, ValueType type) {
 }
 
 std::vector<SavedResult> LoadSavedResults() {
+	bool alreadyLoaded = false;
+	Core_RunOnCPUThread([&]() {
+		alreadyLoaded = savedResultsLoaded;
+	});
+	if (alreadyLoaded) {
+		return GetSavedResults();
+	}
+
 	std::vector<SavedResult> loaded;
 	std::string contents;
 	const Path path = SavedResultsFilePath();
@@ -334,6 +343,7 @@ std::vector<SavedResult> LoadSavedResults() {
 				savedResults.push_back(item);
 			}
 		}
+		savedResultsLoaded = true;
 	});
 	return GetSavedResults();
 }
@@ -402,6 +412,7 @@ void SetValueType(ValueType type) {
 void ResetCoreState() {
 	results.clear();
 	savedResults.clear();
+	savedResultsLoaded = false;
 	valueType = ValueType::U32;
 }
 
