@@ -189,6 +189,13 @@ struct Result {
 	bool frozen = false;
 };
 
+struct SavedResult {
+	u32 address = 0;
+	u32 value = 0;
+	ValueType type = ValueType::U32;
+	bool frozen = false;
+};
+
 struct Summary {
 	size_t matches = 0;
 	size_t stored = 0;
@@ -197,6 +204,12 @@ struct Summary {
 Summary FirstScan(ValueType type, u32 value);
 Summary NextScan(Filter filter, u32 value);
 std::vector<Result> GetResults();
+bool SaveResult(u32 address);
+bool RemoveSavedResult(u32 address, ValueType type);
+std::vector<SavedResult> LoadSavedResults();
+std::vector<SavedResult> GetSavedResults();
+bool SaveSavedResults();
+bool SetSavedFrozen(u32 address, ValueType type, bool frozen);
 ValueType GetValueType();
 void SetValueType(ValueType type);
 void Reset();

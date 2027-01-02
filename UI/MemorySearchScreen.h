@@ -26,5 +26,6 @@ private:
 	std::string valueText_;
 	std::string statusText_ = "Masukkan nilai desimal atau hex, lalu pilih Pencarian pertama.";
 	std::vector<MemorySearch::Result> results_;
+	std::vector<MemorySearch::SavedResult> savedResults_;
 	bool initialized_ = false;
 };

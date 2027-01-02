@@ -56,10 +56,11 @@ struct StoredResult {
 };
 
 std::vector<StoredResult> results;
+std::vector<SavedResult> savedResults;
 ValueType valueType = ValueType::U32;
 
-u32 ReadValue(u32 address) {
-	switch (valueType) {
+u32 ReadValue(u32 address, ValueType type) {
+	switch (type) {
 	case ValueType::U8:
 		return Memory::ReadUnchecked_U8(address);
 	case ValueType::U16:
@@ -70,8 +71,8 @@ u32 ReadValue(u32 address) {
 	}
 }
 
-void WriteValue(u32 address, u32 value) {
-	switch (valueType) {
+void WriteValue(u32 address, u32 value, ValueType type) {
+	switch (type) {
 	case ValueType::U8:
 		Memory::WriteUnchecked_U8((u8)value, address);
 		break;
@@ -83,6 +84,29 @@ void WriteValue(u32 address, u32 value) {
 		Memory::WriteUnchecked_U32(value, address);
 		break;
 	}
+}
+
+Path SavedResultsFilePath() {
+	const std::string gameID = g_paramSFO.GetDiscID();
+	if (gameID.empty()) {
+		return Path();
+	}
+	// Use PPSSPP's normal Memory Stick directory: PSP/Cheats/<game id>.memory-search.ini.
+	return GetSysDirectory(DIRECTORY_CHEATS) / (gameID + ".memory-search.ini");
+}
+
+bool WriteSavedResultsFile(const std::vector<SavedResult> &items) {
+	const Path path = SavedResultsFilePath();
+	if (path.empty()) {
+		return false;
+	}
+
+	File::CreateFullPath(GetSysDirectory(DIRECTORY_CHEATS));
+	std::string contents = "# PPSSPP memory search saved list v1\n";
+	for (const SavedResult &item : items) {
+		contents += StringFromFormat("%u %08X %08X\n", (u32)item.type, item.address, item.value);
+	}
+	return File::WriteStringToFile(true, contents, path);
 }
 }  // namespace
 
@@ -103,7 +127,7 @@ Summary FirstScan(ValueType type, u32 value) {
 		// Scan only the emulated PSP's main RAM, never the Android host process memory.
 		for (u64 offset = 0; offset + width <= memorySize; offset += width) {
 			const u32 address = PSP_RAM_BASE + (u32)offset;
-			if (!Memory::IsValidRange(address, width) || ReadValue(address) != value) {
+			if (!Memory::IsValidRange(address, width) || ReadValue(address, valueType) != value) {
 				continue;
 			}
 
@@ -141,7 +165,7 @@ Summary NextScan(Filter filter, u32 value) {
 				continue;
 			}
 
-			const u32 current = ReadValue(it->address);
+			const u32 current = ReadValue(it->address, valueType);
 			bool keep = false;
 			switch (filter) {
 			case Filter::Exact:
@@ -186,6 +210,134 @@ std::vector<Result> GetResults() {
 	return snapshot;
 }
 
+bool SaveResult(u32 address) {
+	bool saved = false;
+	Core_RunOnCPUThread([&]() {
+		for (const StoredResult &result : results) {
+			if (result.address != address) {
+				continue;
+			}
+			auto it = std::find_if(savedResults.begin(), savedResults.end(), [&](const SavedResult &item) {
+				return item.address == address && item.type == valueType;
+			});
+			if (it == savedResults.end()) {
+				savedResults.push_back({address, result.previousValue, valueType, false});
+			} else {
+				it->value = result.previousValue;
+			}
+			saved = true;
+			break;
+		}
+	});
+	if (saved) {
+		SaveSavedResults();
+	}
+	return saved;
+}
+
+bool RemoveSavedResult(u32 address, ValueType type) {
+	bool removed = false;
+	Core_RunOnCPUThread([&]() {
+		const auto oldSize = savedResults.size();
+		savedResults.erase(std::remove_if(savedResults.begin(), savedResults.end(), [&](const SavedResult &item) {
+			return item.address == address && item.type == type;
+		}), savedResults.end());
+		removed = oldSize != savedResults.size();
+	});
+	if (removed) {
+		SaveSavedResults();
+	}
+	return removed;
+}
+
+std::vector<SavedResult> LoadSavedResults() {
+	std::vector<SavedResult> loaded;
+	std::string contents;
+	const Path path = SavedResultsFilePath();
+	if (!path.empty() && File::ReadTextFileToString(path, &contents)) {
+		std::istringstream input(contents);
+		std::string line;
+		while (std::getline(input, line)) {
+			if (line.empty() || line[0] == '#') {
+				continue;
+			}
+			std::istringstream row(line);
+			u32 typeValue = 0;
+			u32 address = 0;
+			u32 value = 0;
+			if (!(row >> typeValue >> std::hex >> address >> value)) {
+				continue;
+			}
+			if (typeValue != (u32)ValueType::U8 && typeValue != (u32)ValueType::U16 && typeValue != (u32)ValueType::U32) {
+				continue;
+			}
+			loaded.push_back({address, value, (ValueType)typeValue, false});
+		}
+	}
+
+	Core_RunOnCPUThread([&]() {
+		savedResults.clear();
+		for (const SavedResult &item : loaded) {
+			if (!Memory::IsActive() || !Memory::IsValidRange(item.address, (u32)item.type)) {
+				continue;
+			}
+			const auto duplicate = std::find_if(savedResults.begin(), savedResults.end(), [&](const SavedResult &current) {
+				return current.address == item.address && current.type == item.type;
+			});
+			if (duplicate == savedResults.end()) {
+				savedResults.push_back(item);
+			}
+		}
+	});
+	return GetSavedResults();
+}
+
+std::vector<SavedResult> GetSavedResults() {
+	std::vector<SavedResult> snapshot;
+	Core_RunOnCPUThread([&]() {
+		snapshot = savedResults;
+	});
+	return snapshot;
+}
+
+bool SaveSavedResults() {
+	std::vector<SavedResult> snapshot;
+	Core_RunOnCPUThread([&]() {
+		snapshot = savedResults;
+	});
+	return WriteSavedResultsFile(snapshot);
+}
+
+bool SetSavedFrozen(u32 address, ValueType type, bool frozen) {
+	bool found = false;
+	Core_RunOnCPUThread([&]() {
+		if (frozen && Achievements::HardcoreModeActive()) {
+			return;
+		}
+		for (SavedResult &item : savedResults) {
+			if (item.address != address || item.type != type) {
+				continue;
+			}
+			item.frozen = frozen;
+			found = true;
+			if (frozen && Memory::IsActive() && Memory::IsValidRange(item.address, (u32)item.type)) {
+				if (ReadValue(item.address, item.type) != item.value) {
+					WriteValue(item.address, item.value, item.type);
+					if (currentMIPS) {
+						currentMIPS->InvalidateICacheRangeDeferred(item.address, (u32)item.type);
+					}
+				}
+			}
+			break;
+		}
+		if (found && CheatEvent >= 0) {
+			CoreTiming::RemoveEvent(CheatEvent);
+			CoreTiming::ScheduleEvent(msToCycles(GetRefreshMs()), CheatEvent, 0);
+		}
+	});
+	return found;
+}
+
 ValueType GetValueType() {
 	ValueType type = ValueType::U32;
 	Core_RunOnCPUThread([&]() {
@@ -203,12 +355,13 @@ void SetValueType(ValueType type) {
 
 void ResetCoreState() {
 	results.clear();
+	savedResults.clear();
 	valueType = ValueType::U32;
 }
 
 void Reset() {
 	Core_RunOnCPUThread([]() {
-		ResetCoreState();
+		results.clear();
 	});
 }
 
@@ -223,8 +376,8 @@ bool SetFrozen(u32 address, bool frozen) {
 				result.frozen = frozen;
 				found = true;
 				if (frozen && Memory::IsActive() && Memory::IsValidRange(result.address, (u32)valueType)) {
-					if (ReadValue(result.address) != result.previousValue) {
-						WriteValue(result.address, result.previousValue);
+					if (ReadValue(result.address, valueType) != result.previousValue) {
+						WriteValue(result.address, result.previousValue, valueType);
 						if (currentMIPS) {
 							currentMIPS->InvalidateICacheRangeDeferred(result.address, (u32)valueType);
 						}
@@ -247,6 +400,11 @@ bool HasFrozenValues() {
 			return true;
 		}
 	}
+	for (const SavedResult &item : savedResults) {
+		if (item.frozen) {
+			return true;
+		}
+	}
 	return false;
 }
 
@@ -260,11 +418,24 @@ void ApplyFrozenValues() {
 		if (!result.frozen || !Memory::IsValidRange(result.address, width)) {
 			continue;
 		}
-		if (ReadValue(result.address) != result.previousValue) {
-			WriteValue(result.address, result.previousValue);
+		if (ReadValue(result.address, valueType) != result.previousValue) {
+			WriteValue(result.address, result.previousValue, valueType);
 			// A frozen value can be in executable memory too; invalidate its translated code.
 			if (currentMIPS) {
 				currentMIPS->InvalidateICacheRangeDeferred(result.address, width);
+			}
+		}
+	}
+
+	for (const SavedResult &item : savedResults) {
+		const u32 savedWidth = (u32)item.type;
+		if (!item.frozen || !Memory::IsValidRange(item.address, savedWidth)) {
+			continue;
+		}
+		if (ReadValue(item.address, item.type) != item.value) {
+			WriteValue(item.address, item.value, item.type);
+			if (currentMIPS) {
+				currentMIPS->InvalidateICacheRangeDeferred(item.address, savedWidth);
 			}
 		}
 	}

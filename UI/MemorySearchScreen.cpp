@@ -114,7 +114,8 @@ void MemorySearchScreen::ResetSearch() {
 	MemorySearch::Reset();
 	results_.clear();
 	filter_ = MemorySearch::Filter::Changed;
-	statusText_ = "Pencarian direset dan semua nilai beku dilepas.";
+	savedResults_ = MemorySearch::GetSavedResults();
+	statusText_ = "Pencarian aktif direset. Daftar alamat tersimpan tetap aman.";
 	RecreateViews();
 }
 
@@ -124,6 +125,7 @@ void MemorySearchScreen::CreateViews() {
 	if (!initialized_) {
 		valueType_ = MemorySearch::GetValueType();
 		results_ = MemorySearch::GetResults();
+		savedResults_ = MemorySearch::LoadSavedResults();
 		initialized_ = true;
 	}
 
@@ -201,9 +203,7 @@ void MemorySearchScreen::CreateViews() {
 	if (results_.empty()) {
 		list->Add(new TextView("Belum ada hasil. Cari nilai yang terlihat di dalam game.",
 			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-		return;
-	}
-
+	} else {
 	for (size_t i = 0; i < results_.size(); ++i) {
 		const u32 address = results_[i].address;
 		const u32 value = results_[i].value;
@@ -213,6 +213,10 @@ void MemorySearchScreen::CreateViews() {
 			address, value, hexDigits, value);
 
 		auto *freeze = list->Add(new CheckBox(&results_[i].frozen, label));
+		auto *row = list->Add(new LinearLayout(ORIENT_HORIZONTAL,
+			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		row->SetSpacing(4.0f);
+		auto *freeze = row->Add(new CheckBox(&results_[i].frozen, label));
 		freeze->OnClick.Add([this, address, i](EventParams &) {
 			if (i < results_.size() && !MemorySearch::SetFrozen(address, results_[i].frozen)) {
 				results_[i].frozen = false;
@@ -220,5 +224,61 @@ void MemorySearchScreen::CreateViews() {
 				RecreateViews();
 			}
 		});
+		auto *save = row->Add(new Choice("Simpan"));
+		save->OnClick.Add([this, address](EventParams &) {
+			if (MemorySearch::SaveResult(address)) {
+				savedResults_ = MemorySearch::GetSavedResults();
+				statusText_ = "Alamat berhasil disimpan ke daftar game ini.";
+			} else {
+				statusText_ = "Alamat tidak ditemukan di hasil pencarian.";
+			}
+			RecreateViews();
+		});
+	}
+	}
+
+	root->Add(new ItemHeader("Daftar tersimpan (otomatis disimpan di PSP/Cheats)"));
+	if (savedResults_.empty()) {
+		root->Add(new TextView("Belum ada alamat tersimpan. Tekan Simpan pada hasil pencarian.",
+			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	} else {
+		auto *savedScroll = root->Add(new ScrollView(ORIENT_VERTICAL,
+			new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
+		auto *savedList = new LinearLayoutList(ORIENT_VERTICAL,
+			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
+		savedList->SetSpacing(2.0f);
+		savedScroll->Add(savedList);
+
+		for (size_t i = 0; i < savedResults_.size(); ++i) {
+			const u32 address = savedResults_[i].address;
+			const u32 value = savedResults_[i].value;
+			const MemorySearch::ValueType type = savedResults_[i].type;
+			const int hexDigits = (int)type * 2;
+			char label[160];
+			std::snprintf(label, sizeof(label), "0x%08X  |  %u  (0x%0*X)  [%d-bit]",
+				address, value, hexDigits, value, (int)type * 8);
+
+			auto *row = savedList->Add(new LinearLayout(ORIENT_HORIZONTAL,
+				new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+			row->SetSpacing(4.0f);
+			auto *freeze = row->Add(new CheckBox(&savedResults_[i].frozen, label));
+			freeze->OnClick.Add([this, address, type, i](EventParams &) {
+				if (i >= savedResults_.size()) {
+					return;
+				}
+				if (!MemorySearch::SetSavedFrozen(address, type, savedResults_[i].frozen)) {
+					savedResults_[i].frozen = false;
+					statusText_ = "Freeze tidak tersedia saat Hardcore aktif.";
+					RecreateViews();
+				}
+			});
+			auto *remove = row->Add(new Choice("Hapus"));
+			remove->OnClick.Add([this, address, type](EventParams &) {
+				MemorySearch::RemoveSavedResult(address, type);
+				savedResults_ = MemorySearch::GetSavedResults();
+				statusText_ = "Alamat dihapus dari daftar tersimpan.";
+				RecreateViews();
+			});
+		}
 	}
 }
